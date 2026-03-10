@@ -1,11 +1,11 @@
 {
     "$schema": "http://json.schemastore.org/vss-extension",
     "manifestVersion": 1,
-    "id": "ado-copilot-code-review",
+    "id": "ado-copilot-code-review-custom",
     "name": "Copilot Code Review",
     "version": "1.5.1",
-    "publisher": "LittleFortSoftware",
-    "public": true,
+    "publisher": "GigaMaglakelidze",
+    "public": false,
     "targets": [
         {
             "id": "Microsoft.VisualStudio.Services"
