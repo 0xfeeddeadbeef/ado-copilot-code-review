@@ -142,11 +142,14 @@
             "helpMarkDown": "Optional. A comma-separated list of email addresses. If specified, the task will only run code reviews for PRs authored by users with matching email addresses. Uses $(Build.RequestedForEmail) for comparison."
         }
     ],
-    "execution": {
-        "Node20_1": {
-            "target": "index.js"
-        }
+"execution": {
+    "Node16": {
+        "target": "index.js"
     },
+    "Node20_1": {
+        "target": "index.js"
+    }
+},
     "restrictions": {
         "commands": {
             "mode": "restricted"
