@@ -1,11 +1,11 @@
 {
     "name": "copilot-code-review-task",
-    "version": "1.4.2",
+    "version": "1.6.0",
     "description": "Azure DevOps pipeline task for automated code reviews using GitHub Copilot",
     "main": "index.js",
     "scripts": {
         "build": "tsc",
-        "test": "mocha tests/_suite.js"
+        "test": "echo \"Error: no test specified\" && exit 1"
     },
     "repository": {
         "type": "git",
@@ -21,8 +21,7 @@
     "author": "LittleFortSoftware",
     "license": "MIT",
     "dependencies": {
-        "azure-pipelines-task-lib": "^4.17.3",
-        "production": "^0.0.2"
+        "azure-pipelines-task-lib": "^4.17.3"
     },
     "devDependencies": {
         "@types/node": "^20.19.27",
