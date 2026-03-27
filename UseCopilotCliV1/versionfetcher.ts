@@ -1,17 +1,17 @@
 "use strict";
-import * as os from 'os';
-import * as fs from 'fs';
-import * as path from 'path';
-
+import * as semver from 'semver';
 import * as tl from 'azure-pipelines-task-lib/task';
-import * as trm from 'azure-pipelines-task-lib/toolrunner';
 
-// TODO: Maybe use Octokit.js instead of a generic HTTP client?  https://github.com/octokit/octokit.js
-//import { Octokit, App } from "octokit";
-import httpClient = require("typed-rest-client/HttpClient");
-import httpInterfaces = require("typed-rest-client/Interfaces");
+import { Octokit } from "octokit";
+import type { Endpoints } from "@octokit/types";
+import { HttpsProxyAgent } from "https-proxy-agent";
 
 import { VersionInfo } from "./models";
+
+type GitHubRelease = Endpoints["GET /repos/{owner}/{repo}/releases"]["response"]["data"][number];
+
+const REPO_OWNER = "github";
+const REPO_NAME = "copilot-cli";
 
 const nodeVersion = parseInt(process.version.split('.')[0].replace('v', ''));
 if (nodeVersion > 16) {
@@ -26,52 +26,126 @@ if (nodeVersion > 19) {
 
 export class CopilotCliVersionFetcher {
     private explicitVersioning: boolean = false;
-    private httpCallbackClient: httpClient.HttpClient;  // TODO: Can we use Octokit.js instead of a generic HTTP client? https://github.com/octokit/octokit.js
+    private octokit: Octokit;
+    private releasesCache: GitHubRelease[] | null = null;
 
     constructor(githubPat: string | undefined, explicitVersioning: boolean = false) {
         this.explicitVersioning = explicitVersioning;
         let proxyUrl: string = tl.getVariable("agent.proxyurl") || '';
-
         const timeout: number = this.getRequestTimeout();
-        // TODO: Can octokit.js accept these resilience and timeout parameters?
-        var requestOptions: httpInterfaces.IRequestOptions = {
-            allowRetries: true,
-            maxRetries: 3,
-            socketTimeout: timeout,
-            globalAgentOptions: {
-                timeout: timeout
-            }
-        };
+
+        const requestOptions: Record<string, unknown> = { timeout };
 
         if (proxyUrl) {
-            // TODO: Can octokit.js accept these proxy-related parameters?
-            requestOptions.proxy = {
-                proxyUrl: proxyUrl,
-                proxyUsername: tl.getVariable("agent.proxyusername"),
-                proxyPassword: tl.getVariable("agent.proxypassword"),
-                proxyBypassHosts: tl.getVariable("agent.proxybypasslist") ? JSON.parse(tl.getVariable("agent.proxybypasslist")!) : null
+            let useProxy = true;
+
+            const bypassListRaw = tl.getVariable("agent.proxybypasslist");
+            if (bypassListRaw) {
+                const bypassList: string[] = JSON.parse(bypassListRaw);
+                useProxy = !bypassList.some(pattern => new RegExp(pattern, 'i').test("api.github.com"));
+            }
+
+            if (useProxy) {
+                const proxyUsername = tl.getVariable("agent.proxyusername");
+                const proxyPassword = tl.getVariable("agent.proxypassword");
+                if (proxyUsername) {
+                    const url = new URL(proxyUrl);
+                    url.username = proxyUsername;
+                    if (proxyPassword) {
+                        url.password = proxyPassword;
+                    }
+                    proxyUrl = url.toString();
+                }
+                requestOptions.agent = new HttpsProxyAgent(proxyUrl);
             }
         }
 
-        this.httpCallbackClient = new httpClient.HttpClient(tl.getVariable("AZURE_HTTP_USER_AGENT"), null!, requestOptions);
+        this.octokit = new Octokit({
+            auth: githubPat,
+            userAgent: tl.getVariable("AZURE_HTTP_USER_AGENT"),
+            request: requestOptions,
+        });
     }
 
-    public async getVersionInfo(versionSpec: string, includePreviewVersions: boolean, matchingVersionSpec?: string): Promise<VersionInfo> {
-        // TODO: First must find out if versionSpec is an explicit version of a wildcard ('1.x' or '1.0.x' or similar).
-        // TODO: Probably needs to fetch and save JSON document to a field of this class from this GitHub API call: GET https://api.github.com/repos/github/copilot-cli/releases
-        // TODO: Needs special handling of versionSpec == 'latest' to fetch the latest release version from GitHub Releases API
-        // TODO: Find a newest release that matches the versionSpec wildcard pattern, and return its actual version.
-        // TODO: When fetching from GitHub API, dont forget to pass these headers:
-        //   "Accept": "application/vnd.github+json"
-        //   "Authorization": `Bearer ${this.githubPat}`
-        //   "X-GitHub-Api-Version": "2022-11-28"
-        return new VersionInfo({ version: "1.0" });  // TODO: This is a stub. Implement actual functionality!
+    public async getVersionInfo(versionSpec: string, includePreviewVersions: boolean): Promise<VersionInfo> {
+        if (versionSpec === 'latest') {
+            // Use the dedicated endpoint — avoids fetching all releases
+            const { data: release } = await this.octokit.rest.repos.getLatestRelease({
+                owner: REPO_OWNER,
+                repo: REPO_NAME,
+            });
+
+            // Seed the cache so getDownloadUrl() can find this release
+            this.releasesCache = [release];
+            return new VersionInfo({ version: this.normalizeTagName(release.tag_name) });
+        }
+
+        const releases = await this.fetchReleases();
+
+        // Filter: exclude drafts; exclude prereleases unless requested
+        const candidates = releases.filter(r => !r.draft && (includePreviewVersions || !r.prerelease));
+
+        if (candidates.length === 0) {
+            throw tl.loc("MatchingVersionNotFound", versionSpec);
+        }
+
+        let matched: GitHubRelease | undefined;
+
+        if (versionSpec.includes('x')) {
+            // Wildcard pattern like 1.x or 1.0.x — find newest matching release
+            matched = candidates.find(r => {
+                const ver = this.normalizeTagName(r.tag_name);
+                return semver.valid(ver) !== null && semver.satisfies(ver, versionSpec);
+            });
+        } else {
+            // Explicit version — find exact match
+            matched = candidates.find(r => this.normalizeTagName(r.tag_name) === versionSpec);
+        }
+
+        if (!matched) {
+            throw tl.loc("MatchingVersionNotFound", versionSpec);
+        }
+
+        return new VersionInfo({ version: this.normalizeTagName(matched.tag_name) });
     }
 
     public getDownloadUrl(versionInfo: VersionInfo): string {
-        // TODO: Find asset download URL in the JSON document that was fetched and cached by getVersionInfo function from https://api.github.com/repos/github/copilot-cli/releases
-        // TODO: The asset must be selected according to OS name and architecture, for example, 'copilot-win32-x64.zip' is for Windows 64-bit; 'copilot-linux-x64.tar.gz' is for Linux 64-bit.
-        return '';  // TODO: This is a stub. Implement actual functionality!
+        if (!this.releasesCache) {
+            throw new Error("Releases have not been fetched yet. Call getVersionInfo() first.");
+        }
+
+        const version = versionInfo.getVersion();
+        const release = this.releasesCache.find(r => this.normalizeTagName(r.tag_name) === version);
+        if (!release) {
+            throw tl.loc("MatchingVersionNotFound", version);
+        }
+
+        const ext = process.platform === 'win32' ? 'zip' : 'tar.gz';
+        const expectedName = `copilot-${process.platform}-${process.arch}.${ext}`;
+        const asset = release.assets.find(a => a.name === expectedName);
+        if (!asset) {
+            throw tl.loc("MatchingVersionNotFound", `${version} (asset: ${expectedName})`);
+        }
+
+        return asset.url;
+    }
+
+    private async fetchReleases(): Promise<GitHubRelease[]> {
+        if (this.releasesCache) {
+            return this.releasesCache;
+        }
+
+        const releases = await this.octokit.paginate(
+            this.octokit.rest.repos.listReleases,
+            { owner: REPO_OWNER, repo: REPO_NAME, per_page: 100 }
+        );
+
+        this.releasesCache = releases;
+        return releases;
+    }
+
+    private normalizeTagName(tagName: string): string {
+        return tagName.startsWith('v') ? tagName.substring(1) : tagName;
     }
 
     private getRequestTimeout(): number {

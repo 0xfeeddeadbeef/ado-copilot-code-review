@@ -30,10 +30,6 @@ async function installCopilotCli(
     let versionFetcher = new CopilotCliVersionFetcher(githubPat);
     let copilotCliInstaller = new VersionInstaller(githubPat, installationPath);
 
-    // High-level TODO:
-    // If versionSpec resolves to a specific, non-wildcard version: check if it is already installed.
-    // If not installed, fetch its corresponding platform-specific asset archive from Copilot CLI release artifacts.
-
     if (versionSpec) {
         console.log(tl.loc("ToolToInstall", versionSpec));
         let versionSpecParts = new VersionParts(versionSpec);

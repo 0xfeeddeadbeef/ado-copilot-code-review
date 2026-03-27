@@ -60,13 +60,14 @@ export class VersionInstaller {
             }
 
             // Copy folders
-            // TODO: The copilot cli package does not contain any folders (only a single executable file), si copying of folders really necessary, or correct?
             tl.debug(tl.loc("CopyingFoldersIntoPath", this.installationPath));
             var allRootLevelEnteriesInDir: string[] = tl.ls("", [extPath]).map(name => path.join(extPath, name));
             var directoriesTobeCopied: string[] = allRootLevelEnteriesInDir.filter(path => fs.lstatSync(path).isDirectory());
-            directoriesTobeCopied.forEach((directoryPath) => {
-                tl.cp(directoryPath, this.installationPath, "-rf", false);
-            });
+            if (directoriesTobeCopied.length > 0) {
+                directoriesTobeCopied.forEach((directoryPath) => {
+                    tl.cp(directoryPath, this.installationPath, "-rf", false);
+                });
+            }
 
             // Copy files
             try {
@@ -74,8 +75,11 @@ export class VersionInstaller {
                     tl.debug(tl.loc("CopyingFilesIntoPath", this.installationPath));
                     var filesToBeCopied = allRootLevelEnteriesInDir.filter(path => !fs.lstatSync(path).isDirectory());
                     filesToBeCopied.forEach((filePath) => {
+                        let destPath = path.join(this.installationPath, path.basename(filePath));
                         tl.cp(filePath, this.installationPath, "-f", false);
-                        // TODO: On Linux, can we make sure that extracted 'copilot' ELF binary is chmodded to be executable?
+                        if (process.platform !== 'win32') {
+                            fs.chmodSync(destPath, 0o755);
+                        }
                     });
                 }
             }
