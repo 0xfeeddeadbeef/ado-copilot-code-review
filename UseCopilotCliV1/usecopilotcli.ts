@@ -12,13 +12,15 @@ async function run() {
         installationPath = path.join(tl.getVariable('Agent.ToolsDirectory')!, 'copilot-cli');
     }
 
-    if (versionSpec) {
-        let githubPat: string | undefined = tl.getInput('githubPat', true);
-        let includePreviewVersions: boolean = tl.getBoolInput('includePreviewVersions');
+    const normalizedVersionSpec = versionSpec && versionSpec.trim().length > 0
+        ? versionSpec.trim()
+        : null;
 
-        await installCopilotCli(githubPat, installationPath, versionSpec, includePreviewVersions);
-        tl.prependPath(installationPath);
-    }
+    let githubPat: string | undefined = tl.getInput('githubPat', true);
+    let includePreviewVersions: boolean = tl.getBoolInput('includePreviewVersions');
+
+    await installCopilotCli(githubPat, installationPath, normalizedVersionSpec, includePreviewVersions);
+    tl.prependPath(installationPath);
 }
 
 async function installCopilotCli(

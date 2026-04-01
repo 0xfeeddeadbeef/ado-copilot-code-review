@@ -98,8 +98,8 @@
             "type": "pickList",
             "label": "Copilot Model Reasoning Effort",
             "required": false,
-            "defaultValue": "medium",
-            "helpMarkDown": "Optional. The reasoning effort setting to use for the Copilot review. If not specified, uses the medium reasoning effort.",
+            "defaultValue": "low",
+            "helpMarkDown": "Optional. The reasoning effort setting to use for the Copilot review. If not specified, uses the low reasoning effort.",
             "options": {
                 "low": "Low (faster, less thorough)",
                 "medium": "Medium (balanced speed and thoroughness)",

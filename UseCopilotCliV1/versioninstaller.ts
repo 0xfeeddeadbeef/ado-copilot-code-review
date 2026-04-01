@@ -23,7 +23,7 @@ export class VersionInstaller {
 
     /**
      * Install a single version from a versionInfo
-     * Extracts the archive into the installationPath folder.
+      * Extracts the archive into a version-specific folder under installationPath.
      * The archive contains a single executable file named copilot or copilot.exe, depending on the platform.
      *
      * @param versionInfo the versionInfo object with all information from the version
@@ -38,7 +38,7 @@ export class VersionInstaller {
         try {
             try {
                 var downloadPath = await toolLib.downloadToolWithRetries(downloadUrl, undefined, undefined, {
-                    "Accept": "application/vnd.github+json",
+                    "Accept": "application/octet-stream",
                     "Authorization": `Bearer ${this.githubPat}`,
                     "X-GitHub-Api-Version": "2022-11-28"
                 });
@@ -59,32 +59,39 @@ export class VersionInstaller {
                 throw tl.loc("FailedWhileExtractingPacakge", ex);
             }
 
+            const versionInstallationPath = this.getVersionInstallationPath(version);
+            tl.exist(versionInstallationPath) || tl.mkdirP(versionInstallationPath);
+
             // Copy folders
-            tl.debug(tl.loc("CopyingFoldersIntoPath", this.installationPath));
+            tl.debug(tl.loc("CopyingFoldersIntoPath", versionInstallationPath));
             var allRootLevelEnteriesInDir: string[] = tl.ls("", [extPath]).map(name => path.join(extPath, name));
-            var directoriesTobeCopied: string[] = allRootLevelEnteriesInDir.filter(path => fs.lstatSync(path).isDirectory());
+            var directoriesTobeCopied: string[] = allRootLevelEnteriesInDir.filter(entryPath => fs.lstatSync(entryPath).isDirectory());
             if (directoriesTobeCopied.length > 0) {
                 directoriesTobeCopied.forEach((directoryPath) => {
-                    tl.cp(directoryPath, this.installationPath, "-rf", false);
+                    tl.cp(directoryPath, versionInstallationPath, "-rf", false);
                 });
             }
 
-            // Copy files
+            // Copy files into the version-specific folder.
+            var filesToBeCopied: string[] = allRootLevelEnteriesInDir.filter(entryPath => !fs.lstatSync(entryPath).isDirectory());
+            filesToBeCopied.forEach((filePath) => {
+                this.copyFileToDirectory(filePath, versionInstallationPath);
+            });
+
+            // Copy files into top-level installation path if this is the latest installed version.
+            let shouldCopyFiles: boolean = true;
             try {
-                if (this.isLatestInstalledVersion(version)) {
-                    tl.debug(tl.loc("CopyingFilesIntoPath", this.installationPath));
-                    var filesToBeCopied = allRootLevelEnteriesInDir.filter(path => !fs.lstatSync(path).isDirectory());
-                    filesToBeCopied.forEach((filePath) => {
-                        let destPath = path.join(this.installationPath, path.basename(filePath));
-                        tl.cp(filePath, this.installationPath, "-f", false);
-                        if (process.platform !== 'win32') {
-                            fs.chmodSync(destPath, 0o755);
-                        }
-                    });
-                }
+                shouldCopyFiles = this.isLatestInstalledVersion(version);
             }
             catch (ex) {
                 tl.warning(tl.loc("FailedToCopyTopLevelFiles", this.installationPath, ex));
+            }
+
+            if (shouldCopyFiles) {
+                tl.debug(tl.loc("CopyingFilesIntoPath", this.installationPath));
+                filesToBeCopied.forEach((filePath) => {
+                    this.copyFileToDirectory(filePath, this.installationPath);
+                });
             }
 
             // Cache tool
@@ -108,7 +115,12 @@ export class VersionInstaller {
         }
 
         var isInstalled: boolean = false;
-        isInstalled = tl.exist(path.join(this.installationPath, version)) && tl.exist(path.join(this.installationPath, `${version}.complete`));
+        const versionInstallationPath = this.getVersionInstallationPath(version);
+        const cliExecutablePath = path.join(versionInstallationPath, this.getExecutableName());
+
+        isInstalled = tl.exist(versionInstallationPath)
+            && tl.exist(path.join(this.installationPath, `${version}.complete`))
+            && tl.exist(cliExecutablePath);
         isInstalled ? console.log(tl.loc("VersionFoundInCache", version)) : console.log(tl.loc("VersionNotFoundInCache", version));
         return isInstalled;
     }
@@ -130,22 +142,37 @@ export class VersionInstaller {
     }
 
     private isLatestInstalledVersion(version: string): boolean {
-        var pathTobeChecked = path.join(this.installationPath, version);
-        if (!tl.exist(pathTobeChecked)) {
-            throw tl.loc("PathNotFoundException", pathTobeChecked);
+        const versionInstallationPath = this.getVersionInstallationPath(version);
+        if (!tl.exist(versionInstallationPath)) {
+            throw tl.loc("PathNotFoundException", versionInstallationPath);
         }
 
-        var allEnteries: string[] = tl.ls("", [pathTobeChecked]).map(name => path.join(pathTobeChecked, name));
+        const cliExecutablePath = path.join(versionInstallationPath, this.getExecutableName());
+        if (!tl.exist(cliExecutablePath)) {
+            throw tl.loc("PathNotFoundException", cliExecutablePath);
+        }
+
+        var allEnteries: string[] = tl.ls("", [this.installationPath]).map(name => path.join(this.installationPath, name));
         var folderPaths: string[] = allEnteries.filter(element => fs.lstatSync(element).isDirectory());
-        var isLatest: boolean = folderPaths.findIndex(folderPath => {
+        let isLatest: boolean = folderPaths.findIndex(folderPath => {
             try {
-                let versionFolderName = path.basename(folderPath);
+                const versionFolderName = path.basename(folderPath);
+                if (!toolLib.isExplicitVersion(versionFolderName)) {
+                    return false;
+                }
+
+                const folderCliExecutablePath = path.join(folderPath, this.getExecutableName());
+                if (!tl.exist(folderCliExecutablePath)) {
+                    return false;
+                }
+
                 tl.debug(tl.loc("ComparingInstalledFolderVersions", version, versionFolderName));
                 return this.versionCompareFunction(versionFolderName, version) > 0;
             }
             catch (ex) {
                 // no op, folder name might not be in version format
             }
+            return false;
         }) < 0;
 
         var filePaths: string[] = allEnteries.filter(element => !fs.lstatSync(element).isDirectory());
@@ -158,10 +185,27 @@ export class VersionInstaller {
             catch (ex) {
                 // no op, file name might not be in version format
             }
+            return false;
         }) < 0;
 
         isLatest ? tl.debug(tl.loc("VersionIsLocalLatest", version, this.installationPath)) : tl.debug(tl.loc("VersionIsNotLocalLatest", version, this.installationPath));
         return isLatest;
+    }
+
+    private copyFileToDirectory(filePath: string, destinationDirectory: string): void {
+        const destinationPath = path.join(destinationDirectory, path.basename(filePath));
+        tl.cp(filePath, destinationDirectory, "-f", false);
+        if (process.platform !== 'win32') {
+            fs.chmodSync(destinationPath, 0o755);
+        }
+    }
+
+    private getVersionInstallationPath(version: string): string {
+        return path.join(this.installationPath, version);
+    }
+
+    private getExecutableName(): string {
+        return process.platform === 'win32' ? 'copilot.exe' : 'copilot';
     }
 
     private getVersionCompleteFileName(name: string): string {

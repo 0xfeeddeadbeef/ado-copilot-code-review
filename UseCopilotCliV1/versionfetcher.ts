@@ -2,13 +2,12 @@
 import * as semver from 'semver';
 import * as tl from 'azure-pipelines-task-lib/task';
 
-import { Octokit } from "octokit";
-import type { Endpoints } from "@octokit/types";
+import { Octokit } from "@octokit/rest";
 import { HttpsProxyAgent } from "https-proxy-agent";
 
 import { VersionInfo } from "./models";
 
-type GitHubRelease = Endpoints["GET /repos/{owner}/{repo}/releases"]["response"]["data"][number];
+type GitHubRelease = Awaited<ReturnType<Octokit["rest"]["repos"]["getLatestRelease"]>>["data"];
 
 const REPO_OWNER = "github";
 const REPO_NAME = "copilot-cli";
@@ -122,7 +121,7 @@ export class CopilotCliVersionFetcher {
 
         const ext = process.platform === 'win32' ? 'zip' : 'tar.gz';
         const expectedName = `copilot-${process.platform}-${process.arch}.${ext}`;
-        const asset = release.assets.find(a => a.name === expectedName);
+        const asset = release.assets.find((a: { name: string; url: string }) => a.name === expectedName);
         if (!asset) {
             throw tl.loc("MatchingVersionNotFound", `${version} (asset: ${expectedName})`);
         }
@@ -136,9 +135,9 @@ export class CopilotCliVersionFetcher {
         }
 
         const releases = await this.octokit.paginate(
-            this.octokit.rest.repos.listReleases,
+            "GET /repos/{owner}/{repo}/releases",
             { owner: REPO_OWNER, repo: REPO_NAME, per_page: 100 }
-        );
+        ) as GitHubRelease[];
 
         this.releasesCache = releases;
         return releases;

@@ -70,9 +70,6 @@
     }
   ],
   "execution": {
-    "Node10": {
-      "target": "usecopilotcli.js"
-    },
     "Node16": {
       "target": "usecopilotcli.js",
       "argumentFormat": ""

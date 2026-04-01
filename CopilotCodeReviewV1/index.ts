@@ -196,7 +196,7 @@ async function run(): Promise<void> {
         const copilotInstalled = await checkCopilotCli();
         if (!copilotInstalled) {
             console.log('GitHub Copilot CLI not found.');
-            tl.setResult(tl.TaskResult.Failed, 'GitHub Copilot CLI was not found. Invoke the UseCopilitCliV1 step before the CopilotCodeReviewV1 step.');
+            tl.setResult(tl.TaskResult.Failed, 'GitHub Copilot CLI was not found. Invoke the UseCopilotCliV1 step before the CopilotCodeReviewV1 step.');
             return;
         }
 
