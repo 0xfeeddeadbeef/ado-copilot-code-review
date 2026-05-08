@@ -1,5 +1,5 @@
 {
-    "$schema": "https://raw.githubusercontent.com/Microsoft/azure-pipelines-task-lib/master/tasks.schema.json",
+    "$schema": "https://raw.githubusercontent.com/microsoft/azure-pipelines-task-lib/refs/heads/master/tasks.schema.json",
     "id": "5fe45e88-c466-4658-ad2f-f6735e8a601f",
     "name": "CopilotCodeReview",
     "friendlyName": "Copilot Code Review",
@@ -9,8 +9,8 @@
     "author": "LittleFortSoftware",
     "version": {
         "Major": 1,
-        "Minor": 5,
-        "Patch": 1
+        "Minor": 6,
+        "Patch": 0
     },
     "instanceNameFormat": "Copilot Code Review",
     "minimumAgentVersion": "2.182.1",
@@ -90,8 +90,22 @@
             "type": "string",
             "label": "Copilot Model",
             "required": false,
-            "defaultValue": "",
-            "helpMarkDown": "Optional. The Copilot model to use for the review (e.g., 'gpt-4', 'claude-sonnet'). If not specified, uses the default model."
+            "defaultValue": "claude-sonnet-4.6",
+            "helpMarkDown": "Optional. The Copilot model to use for the review (e.g., 'gpt-5.4', 'claude-sonnet-4.6'). If not specified, uses the default model."
+        },
+        {
+            "name": "reasoningEffort",
+            "type": "pickList",
+            "label": "Copilot Model Reasoning Effort",
+            "required": false,
+            "defaultValue": "low",
+            "helpMarkDown": "Optional. The reasoning effort setting to use for the Copilot review. If not specified, uses the low reasoning effort.",
+            "options": {
+                "low": "Low (faster, less thorough)",
+                "medium": "Medium (balanced speed and thoroughness)",
+                "high": "High (slower, more thorough)",
+                "xhigh": "Maximum (slowest, most thorough)"
+            }
         },
         {
             "name": "promptFile",
@@ -142,14 +156,17 @@
             "helpMarkDown": "Optional. A comma-separated list of email addresses. If specified, the task will only run code reviews for PRs authored by users with matching email addresses. Uses $(Build.RequestedForEmail) for comparison."
         }
     ],
-"execution": {
-    "Node16": {
-        "target": "index.js"
+    "execution": {
+        "Node16": {
+            "target": "index.js"
+        },
+        "Node20_1": {
+            "target": "index.js"
+        },
+        "Node24": {
+            "target": "index.js"
+        }
     },
-    "Node20_1": {
-        "target": "index.js"
-    }
-},
     "restrictions": {
         "commands": {
             "mode": "restricted"

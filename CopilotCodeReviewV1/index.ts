@@ -9,7 +9,7 @@ import * as os from 'os';
  */
 function checkPwshAvailable(): boolean {
     try {
-        const result = child_process.spawnSync('pwsh', ['--version'], {
+        const result = child_process.spawnSync('pwsh', ['-Version', '-NoLogo', '-NonInteractive'], {
             encoding: 'utf8',
             shell: true
         });
@@ -30,10 +30,10 @@ async function run(): Promise<void> {
     try {
         // Check prerequisites first
         console.log('Checking prerequisites...');
-        
+
         // Check if PowerShell 7 (pwsh) is available
         if (!checkPwshAvailable()) {
-            tl.setResult(tl.TaskResult.Failed, 
+            tl.setResult(tl.TaskResult.Failed,
                 'PowerShell 7 (pwsh) is required but not found. ' +
                 'Please install PowerShell 7 or later. ' +
                 'Visit https://docs.microsoft.com/en-us/powershell/scripting/install/installing-powershell for installation instructions.');
@@ -47,13 +47,13 @@ async function run(): Promise<void> {
             const requestedForEmail = tl.getVariable('Build.RequestedForEmail') || '';
             const authorList = authors.split(',').map(email => email.trim().toLowerCase());
             const currentAuthor = requestedForEmail.toLowerCase();
-            
+
             console.log('='.repeat(60));
             console.log('Author Filter Check');
             console.log('='.repeat(60));
             console.log(`Configured authors: ${authorList.join(', ')}`);
             console.log(`PR author email: ${requestedForEmail || '(not available)'}`);
-            
+
             if (!authorList.includes(currentAuthor)) {
                 console.log(`Result: PR author is NOT in the configured authors list.`);
                 console.log('Skipping code review for this PR.');
@@ -61,7 +61,7 @@ async function run(): Promise<void> {
                 tl.setResult(tl.TaskResult.Succeeded, 'Skipped: PR author not in configured authors list.');
                 return;
             }
-            
+
             console.log(`Result: PR author IS in the configured authors list.`);
             console.log('Proceeding with code review.');
             console.log('='.repeat(60));
@@ -69,20 +69,20 @@ async function run(): Promise<void> {
 
         // Get required inputs
         const githubPat = tl.getInputRequired('githubPat');
-        
+
         // Get Azure DevOps authentication settings
         const useSystemAccessToken = tl.getBoolInput('useSystemAccessToken', false);
         const azureDevOpsPat = tl.getInput('azureDevOpsPat');
-        
+
         // Determine which token and auth type to use
         let azureDevOpsToken: string;
         let azureDevOpsAuthType: string;
-        
+
         if (useSystemAccessToken) {
             // Use System.AccessToken (OAuth Bearer token)
             const systemToken = tl.getVariable('System.AccessToken');
             if (!systemToken) {
-                tl.setResult(tl.TaskResult.Failed, 
+                tl.setResult(tl.TaskResult.Failed,
                     'System.AccessToken is not available. Ensure the pipeline has access to the OAuth token. ' +
                     'In YAML pipelines, you may need to explicitly map it using env: SYSTEM_ACCESSTOKEN: $(System.AccessToken)');
                 return;
@@ -96,11 +96,11 @@ async function run(): Promise<void> {
             azureDevOpsAuthType = 'Basic';
             console.log('Using Personal Access Token for Azure DevOps authentication.');
         } else {
-            tl.setResult(tl.TaskResult.Failed, 
+            tl.setResult(tl.TaskResult.Failed,
                 'Azure DevOps authentication is required. Either provide an Azure DevOps PAT or enable "Use System Access Token".');
             return;
         }
-        
+
         // Get inputs with defaults from pipeline variables
         let organization = tl.getInput('organization');
         let collectionUri = tl.getInput('collectionUri');
@@ -147,6 +147,7 @@ async function run(): Promise<void> {
         let pullRequestId = tl.getInput('pullRequestId');
         const timeoutMinutes = parseInt(tl.getInput('timeout') || '15', 10);
         const model = tl.getInput('model');
+        const reasoningEffort = tl.getInput('reasoningEffort') || 'low';
         const promptFile = tl.getInput('promptFile');
         const prompt = tl.getInput('prompt');
         const promptRaw = tl.getInput('promptRaw');
@@ -173,6 +174,9 @@ async function run(): Promise<void> {
         if (model) {
             console.log(`Model: ${model}`);
         }
+        if (reasoningEffort) {
+            console.log(`Reasoning Effort: ${reasoningEffort}`);
+        }
         console.log('='.repeat(60));
 
         // Set environment variables for PowerShell scripts
@@ -187,21 +191,20 @@ async function run(): Promise<void> {
         const scriptsDir = path.join(__dirname, 'scripts');
         const workingDirectory = tl.getVariable('System.DefaultWorkingDirectory') || process.cwd();
 
-        // Step 1: Install GitHub Copilot CLI if not present
+        // Step 1: See if GitHub Copilot CLI is present
         console.log('\n[Step 1/4] Checking GitHub Copilot CLI installation...');
         const copilotInstalled = await checkCopilotCli();
         if (!copilotInstalled) {
-            console.log('GitHub Copilot CLI not found. Installing...');
-            await installCopilotCli();
-        } else {
-            console.log('GitHub Copilot CLI is already installed.');
+            console.log('GitHub Copilot CLI not found.');
+            tl.setResult(tl.TaskResult.Failed, 'GitHub Copilot CLI was not found. Invoke the UseCopilotCliV1 step before the CopilotCodeReviewV1 step.');
+            return;
         }
 
         // Step 2: Fetch PR details
         console.log('\n[Step 2/4] Fetching pull request details...');
         const prDetailsScript = path.join(scriptsDir, 'Get-AzureDevOpsPR.ps1');
         const prDetailsOutput = path.join(workingDirectory, 'PR_Details.txt');
-        
+
         await runPowerShellScript(prDetailsScript, [
             `-Token "${azureDevOpsToken}"`,
             `-AuthType "${azureDevOpsAuthType}"`,
@@ -217,7 +220,7 @@ async function run(): Promise<void> {
         console.log('\n[Step 3/4] Fetching pull request changes...');
         const prChangesScript = path.join(scriptsDir, 'Get-AzureDevOpsPRChanges.ps1');
         const iterationDetailsOutput = path.join(workingDirectory, 'Iteration_Details.txt');
-        
+
         await runPowerShellScript(prChangesScript, [
             `-Token "${azureDevOpsToken}"`,
             `-AuthType "${azureDevOpsAuthType}"`,
@@ -241,7 +244,7 @@ async function run(): Promise<void> {
 
         // Step 4: Run Copilot CLI for code review
         console.log('\n[Step 4/4] Running Copilot code review...');
-        
+
         // Determine the prompt file to use
         let promptFilePath: string = '';
         let customPromptText: string | null = null;
@@ -343,10 +346,10 @@ async function run(): Promise<void> {
         console.log(`Copied Update-CopilotComment.ps1 to: ${updateCommentScriptDest}`);
         fs.copyFileSync(deleteCommentScriptSource, deleteCommentScriptDest);
         console.log(`Copied Delete-CopilotComment.ps1 to: ${deleteCommentScriptDest}`);
-        
+
         // Run Copilot CLI with timeout
         const timeoutMs = timeoutMinutes * 60 * 1000;
-        await runCopilotCli(promptFilePath, model, workingDirectory, timeoutMs);
+        await runCopilotCli(promptFilePath, model, reasoningEffort, workingDirectory, timeoutMs);
 
         console.log('\n' + '='.repeat(60));
         console.log('Copilot Code Review completed successfully!');
@@ -371,60 +374,11 @@ async function checkCopilotCli(): Promise<boolean> {
     }
 }
 
-async function installCopilotCli(): Promise<void> {
-    return new Promise((resolve, reject) => {
-        let command: string;
-        let args: string[];
-
-        if (isWindows()) {
-            console.log('Installing GitHub Copilot CLI via winget...');
-            command = 'winget';
-            args = ['install', 'GitHub.Copilot', '--silent', '--accept-package-agreements', '--accept-source-agreements'];
-        } else {
-            console.log('Installing GitHub Copilot CLI via official install script...');
-            // Use the official GitHub install script which downloads a pre-built binary
-            // The script installs to $HOME/.local/bin by default for non-root users
-            // Pass the full command as a single string when using shell: true
-            command = 'curl -fsSL https://gh.io/copilot-install | bash';
-            args = [];
-        }
-        
-        const installProcess = child_process.spawn(
-            command,
-            args,
-            {
-                shell: true,
-                stdio: 'inherit'
-            }
-        );
-
-        installProcess.on('close', (code: number | null) => {
-            if (code === 0) {
-                console.log('GitHub Copilot CLI installed successfully.');
-                // On Linux, add the install location to PATH for the current process
-                if (!isWindows()) {
-                    const homeDir = process.env['HOME'] || '';
-                    const localBin = path.join(homeDir, '.local', 'bin');
-                    process.env['PATH'] = `${localBin}:${process.env['PATH']}`;
-                    console.log(`Added ${localBin} to PATH.`);
-                }
-                resolve();
-            } else {
-                reject(new Error(`Failed to install GitHub Copilot CLI. Exit code: ${code}`));
-            }
-        });
-
-        installProcess.on('error', (err: Error) => {
-            reject(new Error(`Failed to install GitHub Copilot CLI: ${err.message}`));
-        });
-    });
-}
-
 async function runPowerShellScript(scriptPath: string, args: string[]): Promise<void> {
     return new Promise((resolve, reject) => {
-        const command = `pwsh -NoProfile -File "${scriptPath}" ${args.join(' ')}`;
+        const command = `pwsh -NoProfile -NonInteractive -NoLogo -File "${scriptPath}" ${args.join(' ')}`;
         const envVars = { ...process.env };
-        
+
         const psProcess = child_process.spawn(command, [], {
             shell: true,
             stdio: 'inherit',
@@ -445,7 +399,7 @@ async function runPowerShellScript(scriptPath: string, args: string[]): Promise<
     });
 }
 
-async function runCopilotCli(promptFilePath: string, model: string | undefined, workingDirectory: string, timeoutMs: number): Promise<void> {
+async function runCopilotCli(promptFilePath: string, model: string | undefined, reasoningEffort: string | undefined, workingDirectory: string, timeoutMs: number): Promise<void> {
     return new Promise((resolve, reject) => {
         // Build PowerShell command that reads prompt file and passes content to copilot CLI
         // This mirrors the original implementation: $prompt = Get-Content -Path "prompt.txt" -Raw; copilot -p $prompt ...
@@ -453,17 +407,20 @@ async function runCopilotCli(promptFilePath: string, model: string | undefined, 
         if (model) {
             copilotCmd += ` --model ${model}`;
         }
-        
+        if (reasoningEffort) {
+            copilotCmd += ` --effort ${reasoningEffort}`;
+        }
+
         const printPrompt = `Write-Host ========== START PROMPT ==========; Write-Host $prompt; Write-Host ========== END PROMPT ==========;`;
         const envRefresh = `$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User");`
         const psCommand = `${envRefresh} $prompt = Get-Content -Path '${promptFilePath}' -Raw; ${printPrompt} ${copilotCmd}`;
         console.log(`Running Powershell: ${psCommand}`);
-        
+
         const envVars = { ...process.env };
-        
+
         const copilotProcess = child_process.spawn(
             'pwsh',
-            ['-NoProfile', '-Command', psCommand],
+            ['-NoProfile', '-NonInteractive', '-NoLogo', '-Command', psCommand],
             {
                 shell: false,
                 stdio: 'inherit',

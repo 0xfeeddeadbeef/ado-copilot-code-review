@@ -1,5 +1,5 @@
 {
-    "$schema": "http://json.schemastore.org/vss-extension",
+    "$schema": "https://json.schemastore.org/vss-extension",
     "manifestVersion": 1,
     "id": "ado-copilot-code-review-dev",
     "name": "Copilot Code Review (Dev)",

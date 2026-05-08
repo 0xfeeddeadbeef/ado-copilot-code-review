@@ -1,9 +1,9 @@
 {
-    "$schema": "http://json.schemastore.org/vss-extension",
+    "$schema": "https://json.schemastore.org/vss-extension",
     "manifestVersion": 1,
     "id": "ado-copilot-code-review-custom",
     "name": "Copilot Code Review",
-    "version": "1.5.1",
+    "version": "1.6.0",
     "publisher": "GigaMaglakelidze",
     "public": false,
     "targets": [
@@ -53,6 +53,9 @@
     "files": [
         {
             "path": "CopilotCodeReviewV1"
+        },
+        {
+            "path": "UseCopilotCliV1"
         }
     ],
     "contributions": [
@@ -64,6 +67,16 @@
             ],
             "properties": {
                 "name": "CopilotCodeReviewV1"
+            }
+        },
+        {
+            "id": "use-copilot-cli-task",
+            "type": "ms.vss-distributed-task.task",
+            "targets": [
+                "ms.vss-distributed-task.tasks"
+            ],
+            "properties": {
+                "name": "UseCopilotCliV1"
             }
         }
     ]
